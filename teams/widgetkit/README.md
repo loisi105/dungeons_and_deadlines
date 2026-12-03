@@ -1,6 +1,6 @@
 # WidgetKit
 
-**Team:** _add your team's names here_
+**Team:** Rainer Loisinger and Nicolas Taitl
 
 A ~7 minute lightning talk on WidgetKit, with a small live demo: a boss-fight widget based on
 [Dungeons & Deadlines](https://github.com/loisi105/dungeons_and_deadlines) (commit `ea4001e`, code and art reused with the repo owner's approval).
