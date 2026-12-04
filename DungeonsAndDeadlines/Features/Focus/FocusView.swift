@@ -11,6 +11,8 @@ struct FocusView: View {
     let raidID: UUID
 
     @Environment(Announcer.self) private var announcer
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
     @Environment(FocusBlocking.self) private var blocking
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -235,8 +237,10 @@ struct FocusView: View {
             let attack = try GameActions.stopFocus(raidID)
             feedback = attack == nil ? .impact(weight: .medium) : .success
             feedbackTrigger += 1
-            if let attack {
-                announcer.announceOwnHit(attack)
+            if attack != nil {
+                // Close the timer and watch the hit; the boss announces it.
+                environment.selectedTab = .boss
+                dismiss()
             } else {
                 announcer.announce(String(localized: "Focus stopped. No damage: today's focus limit is used up or the session was too short."))
             }

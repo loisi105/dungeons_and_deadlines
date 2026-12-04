@@ -423,24 +423,23 @@ struct TasksView: View {
 
     /// Completes several tasks; every one of them gets its attack animation, one after another.
     private func completeBatch(_ ids: [UUID]) {
-        var attacks: [(Attack?, RaidTask)] = []
+        var completed = 0
         for id in ids {
-            guard let task = tasks.first(where: { $0.id == id })?.model, !task.isDone else { continue }
+            guard let task = tasks.first(where: { $0.id == id }), !task.isDone else { continue }
             do {
-                attacks.append((try GameActions.completeTask(id), task))
+                try GameActions.completeTask(id)
+                completed += 1
             } catch {
                 errorMessage = error.localizedDescription
                 break
             }
         }
         withAnimation { editMode = .inactive }
-        guard !attacks.isEmpty else { return }
+        guard completed > 0 else { return }
         completedCount += 1
         Task {
             try? await Task.sleep(for: .milliseconds(450))
-            for (attack, task) in attacks {
-                environment.castTaskAttack(attack, task: task, quick: attacks.count > 1)
-            }
+            environment.selectedTab = .boss
         }
     }
 
@@ -464,13 +463,13 @@ struct TasksView: View {
 
     private func complete(_ task: RaidTask) {
         do {
-            let attack = try GameActions.completeTask(task.id)
+            try GameActions.completeTask(task.id)
             completedCount += 1
             // Let the row finish its own swipe and check-off animation first, then jump to
-            // the boss and play the class attack there (it announces the hit).
+            // the boss, which plays the class attack (and announces the hit).
             Task {
                 try? await Task.sleep(for: .milliseconds(450))
-                environment.castTaskAttack(attack, task: task)
+                environment.selectedTab = .boss
             }
         } catch {
             errorMessage = error.localizedDescription

@@ -42,7 +42,9 @@ struct RaidTabView: View {
         .modifier(FocusAccessoryModifier(enabled: isFighting, suspended: environment.isSelectingTasks) {
             FocusTimerAccessory(raidID: raidID) { showFocus = true }.id(raidID)
         })
-        .sheet(isPresented: $showFocus) { FocusView(raidID: raidID) }
+        .sheet(isPresented: $showFocus, onDismiss: { environment.isShowingFocus = false }) {
+            FocusView(raidID: raidID).onAppear { environment.isShowingFocus = true }
+        }
         #if DEBUG
         .task(id: isFighting) {
             if isFighting, fakeTeammates.autoStart, !fakeTeammates.isRunning { fakeTeammates.start(raidID: raidID) }

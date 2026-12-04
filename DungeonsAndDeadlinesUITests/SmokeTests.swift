@@ -232,6 +232,66 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["startFocusButton"].waitForExistence(timeout: 5))
     }
 
+    /// The focus sheet covers the boss, so a focus attack closes it and plays on the Boss tab,
+    /// even when the timer was opened from another tab.
+    func testFocusAttackClosesTimerAndPlaysOnBoss() throws {
+        let app = launch(["-seedDemo", "-startTab", "tasks"])
+        let accessory = app.buttons["focusAccessory"]
+        XCTAssertTrue(accessory.waitForExistence(timeout: 5))
+        accessory.tap()
+        let start = app.buttons["startFocusButton"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        let stop = app.buttons["stopFocusButton"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        sleep(40) // long enough to deal damage
+        stop.tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5), "the timer closes")
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: tabButton(app, "Boss"))
+        waitForExpectations(timeout: 5)
+        Thread.sleep(forTimeInterval: 0.4)
+        let midFlight = XCTAttachment(screenshot: app.screenshot())
+        midFlight.name = "Focus attack mid-flight"
+        midFlight.lifetime = .keepAlways
+        add(midFlight)
+    }
+
+    /// With the Boss tab already visited (so it is alive in the background), a task attack
+    /// must wait for the tab switch instead of playing unseen.
+    func testCaptureTaskAttackAfterVisitingBoss() throws {
+        let app = launch(["-seedDemo", "-slowMotion"])
+        XCTAssertTrue(tabButton(app, "Tasks").waitForExistence(timeout: 10))
+        tabButton(app, "Tasks").tap()
+        swipeComplete(app, "Literature review")
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: tabButton(app, "Boss"))
+        waitForExpectations(timeout: 5)
+        for i in 0..<5 {
+            Thread.sleep(forTimeInterval: 0.9)
+            let frame = XCTAttachment(screenshot: app.screenshot())
+            frame.name = "Revisit frame \(i)"
+            frame.lifetime = .keepAlways
+            add(frame)
+        }
+    }
+
+    /// A reopened task deals no damage the second time, but its completion still plays.
+    func testReopenedTaskStillPlaysAttack() throws {
+        let app = launch(["-seedDemo", "-startTab", "tasks"]) // "Outline" is already done and has hit
+        let row = app.descendants(matching: .any)["task-Outline"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        fullSwipeRight(row) // a done task swipes back open
+        XCTAssertTrue(app.staticTexts["Open (4)"].waitForExistence(timeout: 5))
+        swipeComplete(app, "Outline")
+        let boss = tabButton(app, "Boss")
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: boss)
+        waitForExpectations(timeout: 5)
+        Thread.sleep(forTimeInterval: 0.4)
+        let midFlight = XCTAttachment(screenshot: app.screenshot())
+        midFlight.name = "Harmless attack mid-flight"
+        midFlight.lifetime = .keepAlways
+        add(midFlight)
+    }
+
     func testDamageMeterWithFakeTeammates() throws {
         let app = launch(["-seedDemo", "-fakeTeammates"])
         tab(app, "Meter")

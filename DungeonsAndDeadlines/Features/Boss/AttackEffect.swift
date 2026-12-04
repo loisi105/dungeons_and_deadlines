@@ -2,14 +2,13 @@ import SwiftUI
 import GameCore
 import DDDesign
 
-/// A task attack that the Boss tab should play: who hit, how hard, with which class.
+/// An attack that the Boss tab should play: who hit, how hard, with which class.
 struct AttackCast: Equatable, Identifiable {
     let id: UUID          // the attack's ID
     let raidID: UUID
     let damage: Int
     let role: Role?
-    let taskTitle: String
-    /// Spoken aloud when it lands: only for tasks you completed yourself (teammates' hits are
+    /// Spoken aloud when it lands: only for your own tasks and focus sessions (teammates' hits are
     /// announced by the `Announcer`).
     var announces = false
     /// Several attacks in a row play a faster version.
@@ -17,7 +16,8 @@ struct AttackCast: Equatable, Identifiable {
 
     /// Spoken after the hit lands.
     var announcement: String {
-        switch role {
+        if damage == 0 { return String(localized: "Task done. No damage this time.") }
+        return switch role {
         case .mage: String(localized: "You cast a spell for \(damage) damage.")
         case .tank: String(localized: "You smash your hammer for \(damage) damage.")
         case .rogue: String(localized: "Your daggers strike for \(damage) damage.")
@@ -76,7 +76,8 @@ struct AttackEffect: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .task {
-            try? await Task.sleep(for: .seconds(travelDuration))
+            // Cancelled when the screen goes away; the attack then plays again later.
+            guard (try? await Task.sleep(for: .seconds(travelDuration))) != nil else { return }
             onImpact()
         }
     }

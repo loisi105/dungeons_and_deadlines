@@ -134,9 +134,9 @@ struct TaskDetailView: View {
 
     private func complete(_ task: RaidTask) {
         do {
-            let attack = try GameActions.completeTask(task.id)
+            try GameActions.completeTask(task.id)
             dismiss() // back to the list, then over to the boss for the attack
-            environment.castTaskAttack(attack, task: task)
+            environment.selectedTab = .boss
         } catch {
             errorMessage = error.localizedDescription
         }

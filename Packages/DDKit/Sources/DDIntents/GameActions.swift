@@ -28,7 +28,13 @@ public enum GameActions {
 
     @discardableResult
     public static func completeTask(_ taskID: UUID) throws -> Attack? {
+        let wasDone = store.task(taskID)?.isDone == true
         let attack = try store.completeTask(taskID, by: me.memberID)
+        if let attack {
+            queueHit(attack)
+        } else if !wasDone, let raidID = store.task(taskID)?.raidID {
+            HitQueue.shared.addHarmless(raidID: raidID)
+        }
         changed(store.task(taskID)?.raidID)
         return attack
     }
@@ -60,7 +66,7 @@ public enum GameActions {
         let id = try self.raidID(raidID)
         // Only one timer at a time: stop a timer running in another raid first.
         if let other = store.activeFocusSession(memberID: me.memberID), other.raidID != id {
-            try store.stopFocus(raidID: other.raidID, memberID: me.memberID)
+            queueHit(try store.stopFocus(raidID: other.raidID, memberID: me.memberID))
             changed(other.raidID)
         }
         let session = try store.startFocus(raidID: id, memberID: me.memberID)
@@ -78,8 +84,14 @@ public enum GameActions {
     public static func stopFocus(_ raidID: UUID?) throws -> Attack? {
         let id = try activeOrCurrentRaidID(raidID)
         let attack = try store.stopFocus(raidID: id, memberID: me.memberID)
+        queueHit(attack)
         changed(id)
         return attack
+    }
+
+    /// Call right after the store call, before any view sees the new attack.
+    private static func queueHit(_ attack: Attack?) {
+        if let attack { HitQueue.shared.add(attack.id) }
     }
 
     public static func isFocusRunning() -> Bool {

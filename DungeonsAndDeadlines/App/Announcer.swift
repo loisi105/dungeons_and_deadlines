@@ -19,11 +19,6 @@ final class Announcer {
         AccessibilityNotification.Announcement(announcement).post()
     }
 
-    func announceOwnHit(_ attack: Attack?) {
-        guard let attack else { return }
-        announce(A11yText.attack(attack, by: nil))
-    }
-
     func queueTeammateHit(_ attack: Attack) {
         pendingTeammateDamage += attack.damage
         pendingTeammateHits += 1
