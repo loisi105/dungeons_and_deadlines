@@ -1,5 +1,12 @@
 # Dungeons & Deadlines
 
+## Team Members
+
+* Rainer Loisinger
+* Nicolas Taitl
+
+## Description
+
 A pixel-art RPG for iPhone and iPad where every deadline is a boss. You plan the tasks for a
 project, start the fight, and then finishing tasks and running focus sessions deal damage. Beat
 the boss before the deadline, alone or in a raid of up to 5 friends.
@@ -193,25 +200,3 @@ firebase/                      Firestore rules, rules tests, emulator config
 tools/                         icon and pixel-art generators (svg2grid.py, make_icon.py)
 docs/                          design docs, icon art, screenshots
 ```
-
-## Docs
-
-- [docs/HANDOFF.md](docs/HANDOFF.md): current status, commits, what's left, gotchas. Start here.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): modules, data flow, sync, accessibility.
-- [docs/MONETIZATION.md](docs/MONETIZATION.md): free vs. Premium rules, products, App Store Connect setup.
-- [docs/GAME_CENTER.md](docs/GAME_CENTER.md): achievements, leaderboards, App Store Connect setup.
-- [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md): the original milestone plan (M0–M8).
-- [firebase/README.md](firebase/README.md): Firebase project, emulator and rules tests.
-
-## Decisions
-
-The choices the docs refer back to:
-- **Firebase over REST, without the iOS SDK.** The SDK added about 1.4 s to every launch.
-- **Boss HP is locked when the fight starts** and current HP is derived from an append-only attack
-  log, so every device shows the same number.
-- **Local-first:** every action writes to the shared SwiftData store first; widgets, the Live
-  Activity and the control read the same store.
-- **iOS 26 minimum** for Liquid Glass. System chrome (tab bar, toolbars, sheets) stays Liquid
-  Glass; in-content buttons use the pixel theme.
-- **Art:** 64×64 pixel fantasy taken from the icon layers in `docs/icon/` (cream, gold and night
-  purple).
