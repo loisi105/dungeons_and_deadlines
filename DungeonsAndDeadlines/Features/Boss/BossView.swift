@@ -8,11 +8,11 @@ import DDDesign
 /// The boss, its health, the phase and the latest hits.
 struct BossView: View {
     let raidID: UUID
-    var showTasks: () -> Void = {}
 
     @Environment(Announcer.self) private var announcer
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage("settings.haptics", store: AppGroup.defaults) private var hapticsOn = true
@@ -25,22 +25,21 @@ struct BossView: View {
     @State private var lastHit: Attack?
     /// The class attack currently playing over the boss.
     @State private var activeCast: AttackCast?
-    /// Attacks waiting for the one playing, and the IDs already queued (a hit is never played twice).
+    /// Teammates' hits waiting to play (yours wait in `HitQueue`), and the IDs already queued.
     @State private var castQueue: [AttackCast] = []
     @State private var queuedIDs: Set<UUID> = []
     /// An attack is waiting out its short pause before it starts.
-    @State private var starting = false
+    @State private var starting: Task<Void, Never>?
     @State private var hitCount = 0
     @State private var shake: CGFloat = 0
     @State private var errorMessage: String?
     @State private var showReport = false
     @State private var showResume = false
-    @State private var addFollowUp = false
+    @State private var addingTask = false
     @State private var showPhaseDetails = false
 
-    init(raidID: UUID, showTasks: @escaping () -> Void = {}) {
+    init(raidID: UUID) {
         self.raidID = raidID
-        self.showTasks = showTasks
         _raids = Query(filter: #Predicate<RaidRecord> { $0.id == raidID })
         _tasks = Query(filter: #Predicate<TaskRecord> { $0.raidID == raidID && $0.deletedAt == nil }, sort: \TaskRecord.sortIndex)
         _attacks = Query(filter: #Predicate<AttackRecord> { $0.raidID == raidID }, sort: \AttackRecord.createdAt)
@@ -77,7 +76,7 @@ struct BossView: View {
                 }
                 .sheet(isPresented: $showReport) { ReportView(raidID: raidID) }
                 .sheet(isPresented: $showResume) { ResumeFightView(raidID: raidID) }
-                .sheet(isPresented: $addFollowUp) { TaskEditorView(raidID: raidID, mode: .add) }
+                .sheet(isPresented: $addingTask) { TaskEditorView(raidID: raidID, mode: .add) }
                 // At accessibility text sizes the phase details are a sheet; a popover would clip.
                 .sheet(isPresented: phaseDetailsBinding(asSheet: true)) {
                     if let raid = raids.first?.model {
@@ -96,15 +95,17 @@ struct BossView: View {
             for attack in fresh where attack.memberID != me {
                 announcer.queueTeammateHit(attack)
             }
-            // Every hit plays its class attack: teammates', focus sessions', and tasks completed
-            // elsewhere. Tasks completed in the Quest Log arrive through `pendingAttacks` instead.
-            for attack in fresh where !environment.pendingAttacks.contains(where: { $0.id == attack.id }) {
+            // Teammates' hits (and yours from another device) play if the boss is on screen.
+            // Your own actions here are already in `HitQueue`, which waits until it is.
+            for attack in fresh where canPlay && !HitQueue.shared.ids.contains(attack.id) {
                 enqueue(cast(for: attack))
             }
         }
-        .onChange(of: environment.pendingAttacks.count) { startPendingCasts() }
+        .onChange(of: HitQueue.shared.entries) { playNext() }
         .onChange(of: activeCast?.id) { if activeCast == nil { playNext() } }
-        .onAppear { startPendingCasts() }
+        .onChange(of: canPlay) { if canPlay { playNext() } else { interrupt() } }
+        .onAppear { playNext() }
+        .onDisappear { interrupt() }
         .alert("Couldn't do that", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK") { errorMessage = nil }
         } message: {
@@ -257,7 +258,7 @@ struct BossView: View {
                 .foregroundStyle(.readableSecondary)
             if raid.ownerID == me {
                 HStack {
-                    Button("Add tasks", systemImage: "plus", action: showTasks)
+                    Button("Add task", systemImage: "plus") { addingTask = true }
                         .secondaryActionStyle()
                     Spacer()
                     Button {
@@ -299,11 +300,14 @@ struct BossView: View {
                 .accessibilityIdentifier("seeReportButton")
             // Follow-up work after the deadline: add tasks and bring the boss back.
             if raid.ownerID == me {
-                Button("Add follow-up task", systemImage: "plus") { addFollowUp = true }
+                Button("Add follow-up task", systemImage: "plus") { addingTask = true }
                     .secondaryActionStyle()
                     .accessibilityIdentifier("addFollowUpButton")
                 Button("Resume the fight", systemImage: "flame") { showResume = true }
                     .secondaryActionStyle()
+                    // It needs open tasks, as in the Quest Log.
+                    .disabled(!tasks.contains { !$0.isDone })
+                    .accessibilityHint(tasks.contains { !$0.isDone } ? Text("") : Text("Add a follow-up task first."))
                     .accessibilityIdentifier("resumeFightButton")
             } else {
                 Text("Found more work? The raid leader can add follow-up tasks and resume the fight.")
@@ -363,45 +367,69 @@ struct BossView: View {
         }
     }
 
-    /// Picks up task attacks waiting for this boss (after the tab switch has happened).
-    private func startPendingCasts() {
-        // Match by boss, not by this view's attack list: that list updates a moment later.
-        let mine = environment.pendingAttacks.filter { $0.raidID == raidID }
-        guard !mine.isEmpty else { return }
-        environment.pendingAttacks.removeAll { $0.raidID == raidID }
-        for cast in mine { enqueue(cast) }
+    /// Whether an attack would be seen: the app in front, this tab selected, nothing over it.
+    private var canPlay: Bool {
+        scenePhase == .active && environment.selectedTab == .boss
+            && !environment.isShowingFocus && !environment.showCreateRaid
+            && !showReport && !showResume && !addingTask
     }
 
     /// A class attack for any hit, from the attacker's class.
-    private func cast(for attack: Attack) -> AttackCast {
+    private func cast(for attack: Attack, announces: Bool = false) -> AttackCast {
         let role = DDStore.shared.members(raidID).first { $0.id == attack.memberID }?.role
-        return AttackCast(id: attack.id, raidID: raidID, damage: attack.damage, role: role, taskTitle: "")
+        return AttackCast(id: attack.id, raidID: raidID, damage: attack.damage, role: role, announces: announces)
+    }
+
+    /// Your class attack for a completion that records no damage: no shake, number or hit entry.
+    private func harmlessCast(_ id: UUID) -> AttackCast {
+        let role = DDStore.shared.members(raidID).first { $0.id == me }?.role
+        return AttackCast(id: id, raidID: raidID, damage: 0, role: role, announces: true)
     }
 
     private func enqueue(_ cast: AttackCast) {
         guard queuedIDs.insert(cast.id).inserted else { return }
-        // A burst plays faster, so a long queue doesn't keep the boss busy for ages.
-        var cast = cast
-        if !castQueue.isEmpty || activeCast != nil || starting { cast.quick = true }
         castQueue.append(cast)
-        if activeCast == nil { playNext() }
+        playNext()
+    }
+
+    /// Your own hits first, then teammates'.
+    private func nextCast() -> AttackCast? {
+        // From the store, not this view's attack list: that list updates a moment later.
+        let attacks = DDStore.shared.attacks(raidID)
+        let mine = HitQueue.shared.entries.compactMap { entry -> AttackCast? in
+            if entry.harmlessRaidID == raidID { return harmlessCast(entry.id) }
+            return attacks.first { $0.id == entry.id }.map { cast(for: $0, announces: true) }
+        }
+        var next = mine.first ?? castQueue.first
+        // A burst plays faster, so a long queue doesn't keep the boss busy for ages.
+        next?.quick = mine.count + castQueue.count > 1
+        return next
     }
 
     private func playNext() {
-        guard activeCast == nil, !starting, !castQueue.isEmpty else { return }
-        let next = castQueue.removeFirst()
-        starting = true
-        Task {
+        guard canPlay, activeCast == nil, starting == nil, let next = nextCast() else { return }
+        starting = Task {
             // A short beat after the tab switch so the attack is seen from the start.
             try? await Task.sleep(for: .milliseconds(Int((next.quick ? 80 : 250) * AttackEffect.timeScale)))
+            guard !Task.isCancelled else { return }
             activeCast = next
-            starting = false
+            starting = nil
         }
+    }
+
+    /// The boss went out of sight. An attack that hasn't landed stays queued and plays again.
+    private func interrupt() {
+        starting?.cancel()
+        starting = nil
+        activeCast = nil
     }
 
     /// The class attack reached the boss: shake, damage number, haptic, announcement.
     private func land(_ cast: AttackCast) {
-        if let attack = attacks.first(where: { $0.id == cast.id })?.model ?? DDStore.shared.attacks(raidID).first(where: { $0.id == cast.id }) {
+        queuedIDs.insert(cast.id)
+        castQueue.removeAll { $0.id == cast.id }
+        HitQueue.shared.remove(cast.id)
+        if let attack = DDStore.shared.attacks(raidID).first(where: { $0.id == cast.id }) {
             playHit(attack)
         }
         if cast.announces { announcer.announce(cast.announcement) }

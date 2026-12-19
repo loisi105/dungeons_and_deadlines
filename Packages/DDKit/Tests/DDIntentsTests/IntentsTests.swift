@@ -40,6 +40,43 @@ struct IntentsTests {
         #expect(store.focusSession(raidID: raid.id, memberID: LocalIdentity.current.memberID).state == .idle)
     }
 
+    @Test("Every task completion and focus attack waits in the hit queue until it was shown")
+    func hitQueue() throws {
+        HitQueue.shared.clear()
+        try GameActions.startFight(raid.id)
+        let taskHit = try #require(try GameActions.completeTask(task.id))
+        let start = Date.now
+        store.clock = { start }
+        try GameActions.startFocus(raid.id)
+        store.clock = { start.addingTimeInterval(600) }
+        let focusHit = try #require(try GameActions.stopFocus(raid.id))
+        #expect(HitQueue.shared.ids == [taskHit.id, focusHit.id])
+        // Survives the app being killed after a background intent.
+        #expect(HitQueue().ids == [taskHit.id, focusHit.id])
+        HitQueue.shared.remove(taskHit.id)
+        #expect(HitQueue().ids == [focusHit.id])
+        HitQueue.shared.clear()
+    }
+
+    @Test("Completing a reopened task again queues an attack without damage")
+    func reopenedTask() throws {
+        HitQueue.shared.clear()
+        try GameActions.startFight(raid.id)
+        // A second task keeps the fight going.
+        try store.addTask(raidID: raid.id, title: "Draft", size: .l)
+        try GameActions.completeTask(task.id)
+        HitQueue.shared.clear()
+        try store.reopenTask(task.id)
+        #expect(try GameActions.completeTask(task.id) == nil)
+        try GameActions.completeTask(task.id) // already done: nothing happens
+        let entry = try #require(HitQueue.shared.entries.first)
+        #expect(HitQueue.shared.entries.count == 1)
+        #expect(entry.harmlessRaidID == raid.id)
+        #expect(store.attacks(raid.id).count == 1)
+        #expect(HitQueue().entries == [entry])
+        HitQueue.shared.clear()
+    }
+
     @Test("Task query only suggests open tasks of the current raid")
     func query() async throws {
         let suggested = try await TaskQuery().suggestedEntities()

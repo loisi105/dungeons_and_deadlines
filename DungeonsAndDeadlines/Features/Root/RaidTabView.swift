@@ -3,7 +3,7 @@ import SwiftData
 import GameCore
 import DDPersistence
 
-/// The game: Liquid Glass tabs (bottom bar on iPhone, top bar or sidebar on iPad)
+/// The game: Liquid Glass tabs (bottom bar on iPhone, top bar on iPad)
 /// over the Boss, Tasks, Meter and Party tabs. The boss switcher (top right) changes bosses on every device.
 struct RaidTabView: View {
     let raidID: UUID
@@ -26,7 +26,7 @@ struct RaidTabView: View {
         @Bindable var environment = environment
         TabView(selection: $environment.selectedTab) {
             Tab("Boss", systemImage: "flame.fill", value: AppTab.boss) {
-                BossView(raidID: raidID, showTasks: { environment.selectedTab = .tasks }).id(raidID)
+                BossView(raidID: raidID).id(raidID)
             }
             Tab("Tasks", systemImage: "scroll.fill", value: AppTab.tasks) {
                 TasksView(raidID: raidID).id(raidID)
@@ -38,12 +38,13 @@ struct RaidTabView: View {
                 RaidView(raidID: raidID).id(raidID)
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.never) // the tab bar stays put while scrolling
         .modifier(FocusAccessoryModifier(enabled: isFighting, suspended: environment.isSelectingTasks) {
             FocusTimerAccessory(raidID: raidID) { showFocus = true }.id(raidID)
         })
-        .sheet(isPresented: $showFocus) { FocusView(raidID: raidID) }
+        .sheet(isPresented: $showFocus, onDismiss: { environment.isShowingFocus = false }) {
+            FocusView(raidID: raidID).onAppear { environment.isShowingFocus = true }
+        }
         #if DEBUG
         .task(id: isFighting) {
             if isFighting, fakeTeammates.autoStart, !fakeTeammates.isRunning { fakeTeammates.start(raidID: raidID) }

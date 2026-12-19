@@ -186,23 +186,11 @@ final class AppEnvironment {
         sync.appDidEnterBackground()
     }
 
-    /// The selected tab, here so any screen can switch tabs (a task attack jumps to the boss).
+    /// The selected tab, here so any screen can switch tabs (an attack jumps to the boss).
     var selectedTab: AppTab = LaunchOptions.initialTab
 
-    /// Task attacks the Boss tab should play next, in order.
-    var pendingAttacks: [AttackCast] = []
-
-    /// Completing a task in the app: jump to the boss and play the class attack there.
-    /// `quick` plays a faster version, for several attacks in a row.
-    func castTaskAttack(_ attack: Attack?, task: RaidTask, quick: Bool = false) {
-        guard let attack else { return }
-        let role = store.members(attack.raidID).first { $0.id == attack.memberID }?.role
-        pendingAttacks.append(AttackCast(
-            id: attack.id, raidID: attack.raidID, damage: attack.damage, role: role,
-            taskTitle: task.title, announces: true, quick: quick
-        ))
-        selectedTab = .boss
-    }
+    /// True until the focus sheet has fully closed: it covers the boss, so attacks wait.
+    var isShowingFocus = false
 
     /// The "new boss" sheet lives at the root, so it stays open even if the current boss
     /// is deleted from inside it (to free the free-plan slot).

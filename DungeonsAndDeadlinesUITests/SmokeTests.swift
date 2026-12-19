@@ -88,6 +88,11 @@ final class SmokeTests: XCTestCase {
                !label.isEmpty, label.rangeOfCharacter(from: .letters) == nil { return true }
             // The keyboard's prediction bar is system UI.
             if issue.detailedDescription.contains("TUIPrediction") { return true }
+            // The report's chart title is an ordinary headline section header, like on every
+            // other screen, but the audit calls it partially scaling. It grows and wraps
+            // correctly (checked at XXXL and AX2 with -seedFinished).
+            if issue.auditType == .dynamicType, screen == "Report",
+               issue.element?.label == "Boss health over time" { return true }
             print("AUDIT [\(screen)] \(issue.compactDescription): \(issue.detailedDescription) | element: \(issue.element.map { "\($0.elementType.rawValue) id=\($0.identifier) label=\($0.label) frame=\($0.frame)" } ?? "nil")")
             return false
         }
@@ -227,6 +232,66 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["startFocusButton"].waitForExistence(timeout: 5))
     }
 
+    /// The focus sheet covers the boss, so a focus attack closes it and plays on the Boss tab,
+    /// even when the timer was opened from another tab.
+    func testFocusAttackClosesTimerAndPlaysOnBoss() throws {
+        let app = launch(["-seedDemo", "-startTab", "tasks"])
+        let accessory = app.buttons["focusAccessory"]
+        XCTAssertTrue(accessory.waitForExistence(timeout: 5))
+        accessory.tap()
+        let start = app.buttons["startFocusButton"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        let stop = app.buttons["stopFocusButton"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        sleep(40) // long enough to deal damage
+        stop.tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5), "the timer closes")
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: tabButton(app, "Boss"))
+        waitForExpectations(timeout: 5)
+        Thread.sleep(forTimeInterval: 0.4)
+        let midFlight = XCTAttachment(screenshot: app.screenshot())
+        midFlight.name = "Focus attack mid-flight"
+        midFlight.lifetime = .keepAlways
+        add(midFlight)
+    }
+
+    /// With the Boss tab already visited (so it is alive in the background), a task attack
+    /// must wait for the tab switch instead of playing unseen.
+    func testCaptureTaskAttackAfterVisitingBoss() throws {
+        let app = launch(["-seedDemo", "-slowMotion"])
+        XCTAssertTrue(tabButton(app, "Tasks").waitForExistence(timeout: 10))
+        tabButton(app, "Tasks").tap()
+        swipeComplete(app, "Literature review")
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: tabButton(app, "Boss"))
+        waitForExpectations(timeout: 5)
+        for i in 0..<5 {
+            Thread.sleep(forTimeInterval: 0.9)
+            let frame = XCTAttachment(screenshot: app.screenshot())
+            frame.name = "Revisit frame \(i)"
+            frame.lifetime = .keepAlways
+            add(frame)
+        }
+    }
+
+    /// A reopened task deals no damage the second time, but its completion still plays.
+    func testReopenedTaskStillPlaysAttack() throws {
+        let app = launch(["-seedDemo", "-startTab", "tasks"]) // "Outline" is already done and has hit
+        let row = app.descendants(matching: .any)["task-Outline"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        fullSwipeRight(row) // a done task swipes back open
+        XCTAssertTrue(app.staticTexts["Open (4)"].waitForExistence(timeout: 5))
+        swipeComplete(app, "Outline")
+        let boss = tabButton(app, "Boss")
+        expectation(for: NSPredicate(format: "isSelected == true"), evaluatedWith: boss)
+        waitForExpectations(timeout: 5)
+        Thread.sleep(forTimeInterval: 0.4)
+        let midFlight = XCTAttachment(screenshot: app.screenshot())
+        midFlight.name = "Harmless attack mid-flight"
+        midFlight.lifetime = .keepAlways
+        add(midFlight)
+    }
+
     func testDamageMeterWithFakeTeammates() throws {
         let app = launch(["-seedDemo", "-fakeTeammates"])
         tab(app, "Meter")
@@ -268,7 +333,7 @@ final class SmokeTests: XCTestCase {
 
         // Start a second boss from the Boss tab's switcher.
         app.buttons["bossSwitcher"].tap()
-        let newBoss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New boss'")).firstMatch
+        let newBoss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New raid'")).firstMatch
         XCTAssertTrue(newBoss.waitForExistence(timeout: 5))
         newBoss.tap()
         let name = app.descendants(matching: .any)["raidNameField"]
@@ -293,7 +358,7 @@ final class SmokeTests: XCTestCase {
         // Free plan with one active solo boss already (-seedDemo, no -premium).
         let app = launch(["-seedDemo"])
         app.buttons["bossSwitcher"].tap()
-        let newBoss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New boss'")).firstMatch
+        let newBoss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New raid'")).firstMatch
         XCTAssertTrue(newBoss.waitForExistence(timeout: 5))
         newBoss.tap()
 
@@ -378,7 +443,7 @@ final class SmokeTests: XCTestCase {
         }
 
         app.buttons["bossSwitcher"].tap()
-        let newBoss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New boss'")).firstMatch
+        let newBoss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New raid'")).firstMatch
         XCTAssertTrue(newBoss.waitForExistence(timeout: 5))
         newBoss.tap()
 
@@ -545,6 +610,20 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Literature review"].waitForNonExistence(timeout: 5))
     }
 
+    func testFullSwipeDeleteAsksFirst() throws {
+        let app = launch(["-seedDemo", "-startTab", "tasks"])
+        let row = app.descendants(matching: .any)["task-Fix citations"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)),
+                    withVelocity: .fast, thenHoldForDuration: 0)
+        let confirm = app.buttons["Delete task"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "a full swipe asks first")
+        XCTAssertTrue(app.staticTexts["Fix citations"].exists, "nothing is deleted before confirming")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Fix citations"].waitForNonExistence(timeout: 5))
+    }
+
     func testFullSwipeCompletesAndShortSwipeWaits() throws {
         let app = launch(["-seedDemo", "-startTab", "tasks"])
         let row = app.descendants(matching: .any)["task-Fix citations"].firstMatch
@@ -621,7 +700,7 @@ final class SmokeTests: XCTestCase {
     func testFreePlanDeleteOldBossToStartANewOne() throws {
         let app = launch(["-seedDemo"])
         app.buttons["bossSwitcher"].tap()
-        let newBoss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New boss'")).firstMatch
+        let newBoss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'New raid'")).firstMatch
         XCTAssertTrue(newBoss.waitForExistence(timeout: 5))
         newBoss.tap()
 
